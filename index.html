@@ -449,6 +449,26 @@ h2{
   box-shadow:0 2px 0 #2c1b10;animation:gl 7.5s linear forwards
 }
 @keyframes gl{to{left:106%}}
+
+/* ===== Ajustes de tela e mini janela ===== */
+@media (min-width:941px) and (max-height:860px){
+  body{overflow:auto;height:auto;min-height:100%}
+  .app{height:auto;max-height:none;min-height:100vh;align-items:start}
+  .left-col{overflow:visible}
+  .right-col{position:sticky;top:10px;height:calc(100vh - 20px);overflow:hidden}
+  .ups-panel{flex:none}
+  .ups-panel .scroll-body{max-height:230px}
+  .stage{height:140px}
+}
+@media (max-width:940px){
+  body{overflow-x:hidden}
+  .scroll-panel{min-height:340px}
+  .scroll-body{max-height:75vh}
+}
+@media (max-width:420px){
+  .money{font-size:21px}
+  .toolbar .btn-sm{flex:1 1 40%;justify-content:center}
+}
 </style>
 </head>
 <body>
@@ -596,6 +616,7 @@ h2{
         <button class="btn-sm" id="snd">Som: Ativo</button>
         <button class="btn-sm" id="insBtn">Seguro: Off</button>
         <button class="btn-sm" id="patchBtn">Patch Notes</button>
+        <button class="btn-sm btn-acc" id="pipBtn" title="Abre uma janela pequena que fica sobre os outros programas">Mini janela</button>
       </div>
     </div>
 
@@ -2482,12 +2503,16 @@ $('#impBtn').onclick=()=>{
   }catch(e){toast('Não foi possível ler o código informado.')}
 };
 
-const stage=$('#stage');
-stage.addEventListener('pointerdown',ev=>{
+function doClick(){
   const v=cv();gain(v);S.c++;
   if(CT.active&&CT.type==='clicks')CT.prog++;
   snd(500+Math.random()*120,.04);vib(8);
   truckBounce=2.2;
+  return v;
+}
+const stage=$('#stage');
+stage.addEventListener('pointerdown',ev=>{
+  const v=doClick();
   const r=stage.getBoundingClientRect(),f=document.createElement('div');
   f.className='fl';f.textContent='+'+R(v);
   f.style.left=Math.max(8,Math.min(r.width-86,ev.clientX-r.left-24))+'px';
@@ -2722,7 +2747,127 @@ function frame(dt,n){
   }
   updateContract(dt,n);
   draw();drawX();
+  if(typeof miniDraw==='function')miniDraw();
 }
+
+
+/* ===== Mini janela (Document Picture-in-Picture) ===== */
+let pip=null,pipMax=false;
+const PIP_CSS=`
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#2c1b10;color:#f4e8d1;font:600 12px system-ui,-apple-system,Segoe UI,sans-serif;user-select:none;-webkit-user-select:none}
+#w{height:100%;display:flex;flex-direction:column;gap:6px;padding:8px}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.hd b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#e8c9a0}
+.hd span{display:flex;gap:4px;flex-shrink:0}
+button{font:inherit;cursor:pointer;border:2px solid #3d4856;background:#ead8b8;color:#1e2229;border-radius:5px;padding:4px 8px;font-weight:700}
+button:hover:not(:disabled){background:#f4e8d1}
+button:disabled{opacity:.5;cursor:not-allowed}
+.money{font:700 26px ui-monospace,Menlo,Consolas,monospace;color:#fff;line-height:1.1}
+.cps{font:600 11px ui-monospace,Menlo,Consolas,monospace;color:#d8c4a4}
+.ev{font-size:11px;color:#f5b86a;min-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.big{position:relative;background:#c85a17;border-color:#2c1b10;color:#fffaf0;font-size:16px;padding:14px 8px;box-shadow:0 3px 0 #2c1b10;touch-action:manipulation}
+.big:hover:not(:disabled){background:#d96a25}
+.big:active{transform:translateY(2px);box-shadow:0 1px 0 #2c1b10}
+.row2{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.row2 span{font-size:11px;color:#d8c4a4}
+.low{color:#ff8a7a!important}
+#gold{background:#f5c542;border-color:#2c1b10;flex:1}
+#fleet{flex:1;min-height:0;display:none;flex-direction:column;gap:6px}
+.bulk{display:flex;gap:4px;align-items:center}
+.bulk i{font-style:normal;font-size:11px;color:#d8c4a4;margin-right:auto}
+.bulk button.sel{background:#c85a17;color:#fffaf0}
+#list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding-right:2px}
+.fr{display:flex;align-items:center;gap:6px;text-align:left;padding:6px 8px;width:100%}
+.fr .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fr .q{font-family:ui-monospace,Menlo,Consolas,monospace;color:#5c5346;min-width:26px;text-align:right}
+.fr .c{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;white-space:nowrap}
+.fr.lock{opacity:.4}
+.fl{position:absolute;left:50%;top:6px;transform:translateX(-50%);pointer-events:none;font:700 11px ui-monospace,monospace;background:#fffaf0;color:#c85a17;padding:1px 6px;border-radius:3px;animation:up .7s ease-out forwards;white-space:nowrap}
+@keyframes up{to{transform:translate(-50%,-34px);opacity:0}}
+`;
+const PIP_HTML=`<div id="w">
+<div class="hd"><b id="pn"></b><span><button id="pmax">Frota</button><button id="pback">Voltar ao site</button></span></div>
+<div><div class="money" id="pm">R$ 0</div><div class="cps" id="pps"></div></div>
+<div class="ev" id="pev"></div>
+<button class="big" id="pclick">DESPACHAR FRETE</button>
+<div class="row2"><button id="gold" style="display:none">FRETE EXPRESSO!</button><span id="pfuel"></span><button id="pfb">Abastecer</button></div>
+<div id="fleet"><div class="bulk"><i>Comprar:</i><button data-q="1">1x</button><button data-q="10">10x</button><button data-q="100">100x</button><button data-q="max">Máx</button></div><div id="list"></div></div>
+</div>`;
+function pipLabel(){const b=$('#pipBtn');if(b)b.textContent=pip?'Fechar mini janela':'Mini janela'}
+function closePip(){const w=pip;pip=null;pipMax=false;pipLabel();if(w){try{w.close()}catch(e){}}}
+function pipResize(){if(!pip)return;try{pip.resizeTo(pipMax?340:310,pipMax?560:225)}catch(e){}}
+async function openPip(){
+  if(pip){closePip();return}
+  if(!('documentPictureInPicture' in window)){toast('A mini janela funciona no Chrome ou Edge (versão 116 ou mais nova), em computador.');return}
+  let w;
+  try{w=await documentPictureInPicture.requestWindow({width:310,height:225})}
+  catch(e){toast('Não foi possível abrir a mini janela.');return}
+  pip=w;pipMax=false;
+  const d=w.document;
+  d.head.innerHTML='<meta charset="utf-8"><title>Idle LOG Tycoon</title><style>'+PIP_CSS+'</style>';
+  d.body.innerHTML=PIP_HTML;
+  const g=id=>d.getElementById(id);
+  // lista da frota
+  const list=g('list');
+  B.forEach((b,i)=>{
+    const e=d.createElement('button');e.className='fr';e.id='fr'+i;
+    e.innerHTML='<span class="n"></span><span class="q"></span><span class="c"></span>';
+    e.onclick=()=>{
+      if(!unlocked(i))return;
+      const inf=bulkInfo(i);
+      if(S.m>=inf.cost){S.m-=inf.cost;S.own[i]+=inf.q;snd(660,.08);draw();miniDraw()}
+    };
+    list.appendChild(e);
+  });
+  d.querySelectorAll('.bulk [data-q]').forEach(btn=>{
+    btn.onclick=()=>{const m=document.querySelector('.bk[data-q="'+btn.dataset.q+'"]');if(m)m.click();miniDraw()};
+  });
+  g('pclick').onpointerdown=()=>{
+    const v=doClick();
+    const f=d.createElement('div');f.className='fl';f.textContent='+'+R(v);
+    g('pclick').appendChild(f);w.setTimeout(()=>f.remove(),700);
+    draw();miniDraw();
+  };
+  g('gold').onclick=()=>{if(gOn&&gEl.onpointerdown)gEl.onpointerdown({stopPropagation(){}});miniDraw()};
+  g('pfb').onclick=()=>{$('#fuelBtn').click();miniDraw()};
+  g('pmax').onclick=()=>{pipMax=!pipMax;pipResize();miniDraw()};
+  g('pback').onclick=()=>{closePip();try{window.focus()}catch(e){}};
+  g('pn').textContent=S.name||'Idle LOG Tycoon';
+  // mantem o jogo rodando e a janela atualizando mesmo com a aba principal em segundo plano
+  w.setInterval(tick,100);
+  w.addEventListener('pagehide',()=>{if(pip===w){pip=null;pipMax=false;pipLabel()}});
+  pipLabel();miniDraw();
+  toast('Mini janela aberta. Ela fica sobre os outros programas.');
+}
+function miniDraw(){
+  if(!pip)return;
+  const d=pip.document,g=id=>d.getElementById(id);
+  if(!g('pm'))return;
+  g('pm').textContent=R(S.m);
+  g('pps').textContent=R(cps())+'/s  |  Clique: '+R(cv());
+  g('pev').textContent=EV.until?EV.n+': '+EV.eff:'';
+  const fl=g('pfuel');fl.textContent='Combustível '+Math.round(S.fuel)+'%';fl.classList.toggle('low',S.fuel<=25);
+  const fc=fuelCost(),fb=g('pfb');fb.textContent='Abastecer '+R(fc);fb.disabled=S.fuel>=99||S.m<fc;
+  g('gold').style.display=gOn?'':'none';
+  g('pmax').textContent=pipMax?'Recolher':'Frota';
+  g('fleet').style.display=pipMax?'flex':'none';
+  if(pipMax){
+    d.querySelectorAll('.bulk [data-q]').forEach(b=>b.classList.toggle('sel',String(bulkMode)===b.dataset.q));
+    B.forEach((b,i)=>{
+      const u=unlocked(i),inf=bulkInfo(i),e=g('fr'+i);
+      if(!e)return;
+      e.classList.toggle('lock',!u);
+      e.disabled=!u||S.m<inf.cost;
+      e.children[0].textContent=u?b.n:'Bloqueado';
+      e.children[1].textContent=u?S.own[i]:'';
+      e.children[2].textContent=u?(inf.q>1?inf.q+'x ':'')+R(inf.cost):'';
+    });
+  }
+}
+$('#pipBtn').onclick=openPip;
+addEventListener('beforeunload',()=>{if(pip){try{pip.close()}catch(e){}}});
 
 let lastAnim=performance.now();
 function animLoop(now){
@@ -2733,7 +2878,8 @@ function animLoop(now){
   requestAnimationFrame(animLoop);
 }
 
-setInterval(()=>{const n=performance.now(),dt=(n-lt)/1000;lt=n;frame(dt,n)},100);
+function tick(){const n=performance.now(),dt=(n-lt)/1000;lt=n;frame(dt,n)}
+setInterval(tick,100);
 setInterval(save,10000);
 addEventListener('beforeunload',save);
 load();renderVehicleSVG(true);applyScene();$('#insBtn').textContent=S.ins?'Seguro: Ativo (-8%/s)':'Seguro: Off';
