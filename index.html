@@ -1881,8 +1881,9 @@ function renderWorld(dt,n){
   if(activeTier===9){
     wCtx.fillStyle='#1b4965';
     wCtx.fillRect(0,71,W,37);
+    const seaOff=Math.floor(scrollX)%32;
     wCtx.fillStyle='#62b6cb';
-    for(let x=-roadOff;x<W;x+=32){
+    for(let x=-seaOff;x<W;x+=32){
       wCtx.fillRect(x+4,78,12,2);
       wCtx.fillRect(x+18,92,14,2);
     }
